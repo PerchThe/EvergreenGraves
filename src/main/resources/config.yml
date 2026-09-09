@@ -1,47 +1,50 @@
-items:
-  empty-egg:
-    name: "&#FEC300Mob Egg &f(Uses: &#FFFF3A%uses%&f)"
-    lore:
-      - "&#FFFF3ARight Click &fa mob to catch it!"
-    material: BROWN_EGG
+settings:
+  expiration-hours: 1
+  database-file: "graves.db"
+  max-active-graves: 3
 
-  filled-egg:
-    name-format: "&#FEC300Mob Egg <reset>(&#FFFF3A<name>&f)"
-    header-format: "&fContains: &#FFFF3A<name>"
-    stat-format: "<white>%label%: %value%"
-    default-stat-color: "<#FFFF3A>"
-
-messages:
-  prefix: "&8» &f"
-  catch-success: "<green>You caught a %entity%!"
-  catch-fail-type: "<red>You cannot catch this entity."
-  catch-fail-inventory: "<red>Your inventory is full! Make space to catch this mob."
-  no-permission: "<red>You do not have permission to use this here."
-  give-success: "<green>Gave %amount% %type% egg(s) to %player%."
-  invalid-args: "<red>Usage: /percheggs give <singleuse|multipleuse> <uses>"
-
-sounds:
-  catch:
-    sound: ENTITY_EXPERIENCE_ORB_PICKUP
-    volume: 1.0
-    pitch: 1.5
-
-  spawn:
-    sound: ENTITY_CHICKEN_EGG
-    volume: 1.0
-    pitch: 1.0
-
-  throw-prevented:
-    sound: UI_BUTTON_CLICK
-    volume: 1.0
-    pitch: 1.0
+visuals:
+  hologram-see-through: true
 
 particles:
-  catch: VILLAGER_HAPPY
-  spawn: CLOUD
+  spawn-particle: "SOUL_FIRE_FLAME"
+  ambient-particle: "TOWN_AURA"
+  loot-particle: "SCULK_SOUL"
 
-blacklist:
-  - ENDER_DRAGON
-  - WITHER
-  - PLAYER
-  - WARDEN
+sounds:
+  spawn-sound: "BLOCK_RESPAWN_ANCHOR_SET_SPAWN"
+  loot-sound: "ENTITY_PLAYER_LEVELUP"
+  break-sound: "BLOCK_DEEPSLATE_BREAK"
+  expire-sound: "BLOCK_GRAVEL_BREAK"
+
+messages:
+  prefix: ""
+  death-notice: "&#7db597You died! A grave was formed at &#48ab76%x%, %y%, %z% &#7db597(&#48ab76%world%&#7db597)."
+  share-hover: "&#48ab76Click to share these coordinates with the server!"
+  grave-looted: "&#48ab76You have recovered all your items!"
+  cannot-loot: "&#7db597You cannot loot this grave! It belongs to &#48ab76%owner%&#7db597."
+  grave-expired: "&#7db597Your grave at &#48ab76%x%, %y%, %z% &#7db597has expired."
+  tp-success: "&#48ab76Teleported to your grave!"
+  no-permission: "&#7db597You do not have permission to do that."
+  no-graves: "&#7db597You currently have no active graves."
+  graves-header: "&#48ab76--- &#7db597Your Active Graves &#48ab76---"
+  shared-format: "&#48ab76[Grave Share] &#48ab76%player%&#7db597's grave is at &#48ab76%x%, %y%, %z% &#7db597(&#48ab76%world%&#7db597)"
+  compass-received: "&#48ab76You have received a new recovery compass."
+  compass-expired: "&#7db597Your recovery compass has lost its magic and shattered."
+  already-have-compass: "&#7db597You already have a recovery compass in your inventory."
+  compass-vanished: "&#7db597Your recovery compass vanished into thin air."
+  grave-partially-looted: "&#7db597Your inventory was full! Leftover items remain in the grave."
+  kept-inventory: "&#48ab76No safe location was found for your grave, so you kept your inventory!"
+  kept-inventory-permission: "&#48ab76Your inventory was kept safely!"
+  max-graves-reached: "&#7db597You have reached the active grave limit (&#48ab76%max%&#7db597)! Your items dropped normally."
+
+  compass-name: "&#48ab76Recovery Compass"
+  compass-lore:
+    - "&#7db597Points to your grave at:"
+    - "&#48ab76%x%, %y%, %z%"
+
+hologram:
+  - "&#7db597%owner%'s Grave"
+  - "&#7db597Expires in: &#48ab76%time_left%"
+  - ""
+  - "&#7db597Right click to Retrieve"

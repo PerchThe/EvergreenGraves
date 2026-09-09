@@ -1,0 +1,355 @@
+package ever.green.listeners;
+
+import ever.green.managers.ConfigManager;
+import ever.green.managers.GraveManager;
+import ever.green.managers.GraveManager.Grave;
+import ever.green.utils.ColorUtil;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.event.HoverEvent;
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.block.Block;
+import org.bukkit.entity.*;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockExplodeEvent;
+import org.bukkit.event.block.BlockFromToEvent;
+import org.bukkit.event.block.BlockPistonExtendEvent;
+import org.bukkit.event.block.BlockPistonRetractEvent;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.inventory.InventoryAction;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.event.inventory.InventoryType;
+import org.bukkit.event.player.*;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.persistence.PersistentDataType;
+
+import java.util.List;
+
+public class GraveListener implements Listener {
+
+    private final GraveManager graveManager;
+    private final ConfigManager configManager;
+
+    public GraveListener(GraveManager graveManager, ConfigManager configManager) {
+        this.graveManager = graveManager;
+        this.configManager = configManager;
+    }
+
+    private boolean isCompass(ItemStack item) {
+        if (item == null || !item.hasItemMeta()) return false;
+        NamespacedKey isCompassKey = new NamespacedKey(graveManager.getPlugin(), "is_compass");
+        return item.getItemMeta().getPersistentDataContainer().has(isCompassKey, PersistentDataType.BYTE);
+    }
+
+    private int calculateTotalExperience(Player player) {
+        int level = player.getLevel();
+        int points = 0;
+        if (level <= 16) {
+            points = (level * level) + (6 * level);
+        } else if (level <= 31) {
+            points = (int) (2.5 * (level * level) - (40.5 * level) + 360);
+        } else {
+            points = (int) (4.5 * (level * level) - (162.5 * level) + 2220);
+        }
+        points += Math.round(player.getExp() * player.getExpToLevel());
+        return points;
+    }
+
+    @EventHandler
+    public void onPlayerJoin(PlayerJoinEvent event) {
+        Player player = event.getPlayer();
+        List<Grave> graves = graveManager.getGravesByPlayer(player.getUniqueId());
+        if (graves.isEmpty()) return;
+
+        for (ItemStack item : player.getInventory().getContents()) {
+            if (isCompass(item)) return;
+        }
+
+        ItemStack compass = graveManager.createRecoveryCompass(graves.get(0));
+        player.getInventory().addItem(compass);
+    }
+
+    @EventHandler
+    public void onInteractEntity(PlayerInteractEntityEvent event) {
+        Player player = event.getPlayer();
+
+        if (isCompass(player.getInventory().getItemInMainHand()) || isCompass(player.getInventory().getItemInOffHand())) {
+            if (event.getRightClicked() instanceof ItemFrame || event.getRightClicked() instanceof ArmorStand) {
+                event.setCancelled(true);
+                return;
+            }
+        }
+
+        Grave grave = graveManager.getByInteraction(event.getRightClicked().getUniqueId());
+        if (grave == null) return;
+        event.setCancelled(true);
+        triggerClaim(player, grave);
+    }
+
+    @EventHandler
+    public void onInteractAtEntity(PlayerInteractAtEntityEvent event) {
+        Player player = event.getPlayer();
+        if (isCompass(player.getInventory().getItemInMainHand()) || isCompass(player.getInventory().getItemInOffHand())) {
+            if (event.getRightClicked() instanceof ArmorStand) {
+                event.setCancelled(true);
+            }
+        }
+    }
+
+    @EventHandler
+    public void onEntityDamage(EntityDamageByEntityEvent event) {
+        if (event.getEntity() instanceof org.bukkit.entity.Interaction interaction) {
+            Grave grave = graveManager.getByInteraction(interaction.getUniqueId());
+            if (grave != null) {
+                event.setCancelled(true);
+                if (event.getDamager() instanceof Player player) {
+                    triggerClaim(player, grave);
+                }
+            }
+        }
+    }
+
+    @EventHandler
+    public void onBlockInteract(PlayerInteractEvent event) {
+        if (event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
+        Block block = event.getClickedBlock();
+        if (block == null || block.getType() != Material.PLAYER_HEAD) return;
+
+        Grave grave = graveManager.getByBlockLocation(block.getLocation());
+        if (grave == null) return;
+
+        event.setCancelled(true);
+        triggerClaim(event.getPlayer(), grave);
+    }
+
+    @EventHandler
+    public void onBlockBreak(BlockBreakEvent event) {
+        Block block = event.getBlock();
+        if (block.getType() != Material.PLAYER_HEAD) return;
+
+        Grave grave = graveManager.getByBlockLocation(block.getLocation());
+        if (grave == null) return;
+
+        event.setCancelled(true);
+        triggerClaim(event.getPlayer(), grave);
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onEntityExplode(EntityExplodeEvent event) {
+        event.blockList().removeIf(block -> graveManager.getByBlockLocation(block.getLocation()) != null);
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBlockExplode(BlockExplodeEvent event) {
+        event.blockList().removeIf(block -> graveManager.getByBlockLocation(block.getLocation()) != null);
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onPistonExtend(BlockPistonExtendEvent event) {
+        for (Block b : event.getBlocks()) {
+            if (graveManager.getByBlockLocation(b.getLocation()) != null) {
+                event.setCancelled(true);
+                return;
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onPistonRetract(BlockPistonRetractEvent event) {
+        for (Block b : event.getBlocks()) {
+            if (graveManager.getByBlockLocation(b.getLocation()) != null) {
+                event.setCancelled(true);
+                return;
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBlockFromTo(BlockFromToEvent event) {
+        if (graveManager.getByBlockLocation(event.getToBlock().getLocation()) != null) {
+            event.setCancelled(true);
+        }
+    }
+
+    private void triggerClaim(Player player, Grave grave) {
+        if (player.getUniqueId().equals(grave.getOwnerUuid()) || player.hasPermission("evergreen.graves.loototherpeoplesgraves")) {
+            graveManager.claimGrave(player, grave);
+        } else {
+            String msg = configManager.getPrefixedString("cannot-loot").replace("%owner%", grave.getOwnerName());
+            player.sendMessage(ColorUtil.parse(msg));
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onPlayerDeath(PlayerDeathEvent event) {
+        Player player = event.getPlayer();
+
+        if (player.hasPermission("evergreen.graves.keepinventory")) {
+            event.setKeepInventory(true);
+            event.setKeepLevel(true);
+            event.getDrops().clear();
+            event.setDroppedExp(0);
+
+            String bypassMsg = configManager.getRawString("kept-inventory-permission");
+            if (bypassMsg != null && !bypassMsg.isEmpty()) {
+                Bukkit.getScheduler().runTaskLater(graveManager.getPlugin(), () -> {
+                    player.sendMessage(ColorUtil.parse(configManager.getPrefixedString("kept-inventory-permission")));
+                }, 1L);
+            }
+            return;
+        }
+
+        NamespacedKey isCompassKey = new NamespacedKey(graveManager.getPlugin(), "is_compass");
+
+        event.getDrops().removeIf(item -> item != null && item.hasItemMeta() && item.getItemMeta().getPersistentDataContainer().has(isCompassKey, PersistentDataType.BYTE));
+        event.getItemsToKeep().removeIf(item -> item != null && item.hasItemMeta() && item.getItemMeta().getPersistentDataContainer().has(isCompassKey, PersistentDataType.BYTE));
+
+        ItemStack[] originalContents = player.getInventory().getContents();
+        ItemStack[] dropsToSave = new ItemStack[originalContents.length];
+        boolean hasItems = false;
+
+        for (int i = 0; i < originalContents.length; i++) {
+            ItemStack item = originalContents[i];
+            if (item != null && !item.getType().isAir()) {
+                if (item.hasItemMeta() && item.getItemMeta().getPersistentDataContainer().has(isCompassKey, PersistentDataType.BYTE)) {
+                    continue;
+                }
+                dropsToSave[i] = item.clone();
+                hasItems = true;
+            }
+        }
+
+        double xpPercent = graveManager.getPlugin().getConfig().getDouble("settings.xp-retention-percent", 90.0) / 100.0;
+        int expToSave = (int) Math.round(calculateTotalExperience(player) * Math.max(0.0, Math.min(1.0, xpPercent)));
+
+        if (!hasItems && expToSave <= 0) return;
+
+        int maxGraves = graveManager.getPlugin().getConfig().getInt("settings.max-active-graves", 3);
+        if (graveManager.getGravesByPlayer(player.getUniqueId()).size() >= maxGraves) {
+            String rawMsg = graveManager.getPlugin().getConfig().getString("messages.max-graves-reached", "&#7db597You have reached the active grave limit (&#48ab76%max%&#7db597)! Your items dropped normally.");
+            String prefix = graveManager.getPlugin().getConfig().getString("messages.prefix", "");
+
+            Bukkit.getScheduler().runTaskLater(graveManager.getPlugin(), () -> {
+                player.sendMessage(ColorUtil.parse(prefix + rawMsg.replace("%max%", String.valueOf(maxGraves))));
+            }, 1L);
+
+            return;
+        }
+
+        Location safeLoc = graveManager.findSafeLocation(player.getLocation());
+        if (safeLoc == null) {
+            event.setKeepInventory(true);
+            event.setKeepLevel(true);
+            event.getDrops().clear();
+            event.setDroppedExp(0);
+
+            Bukkit.getScheduler().runTaskLater(graveManager.getPlugin(), () -> {
+                player.sendMessage(ColorUtil.parse(configManager.getPrefixedString("kept-inventory")));
+            }, 1L);
+            return;
+        }
+
+        event.setKeepInventory(false);
+        event.setKeepLevel(false);
+        event.getDrops().clear();
+        event.getItemsToKeep().clear();
+        event.setDroppedExp(0);
+        player.getInventory().clear();
+
+        Grave grave = graveManager.createGrave(player, safeLoc, dropsToSave, expToSave);
+        Location centerLoc = safeLoc.clone().add(0.5, 0.5, 0.5);
+
+        String deathMsgRaw = configManager.getPrefixedString("death-notice")
+                .replace("%x%", String.valueOf(centerLoc.getBlockX()))
+                .replace("%y%", String.valueOf(centerLoc.getBlockY()))
+                .replace("%z%", String.valueOf(centerLoc.getBlockZ()))
+                .replace("%world%", centerLoc.getWorld().getName());
+
+        Component message = ColorUtil.parse(deathMsgRaw);
+
+        Component shareButton = ColorUtil.parse(" &#48ab76[SHARE]")
+                .hoverEvent(HoverEvent.showText(ColorUtil.parse(configManager.getRawString("share-hover"))))
+                .clickEvent(ClickEvent.runCommand("/graves share " + grave.getId()));
+
+        Component tpButton = Component.empty();
+        if (player.hasPermission("evergreen.graves.tp")) {
+            tpButton = ColorUtil.parse(" &#48ab76[TP]")
+                    .hoverEvent(HoverEvent.showText(Component.text("Teleport to this grave")))
+                    .clickEvent(ClickEvent.runCommand("/graves tp " + grave.getId()));
+        }
+
+        player.sendMessage(message.append(shareButton).append(tpButton));
+    }
+
+    @EventHandler
+    public void onPlayerRespawn(PlayerRespawnEvent event) {
+        Player player = event.getPlayer();
+        NamespacedKey isCompassKey = new NamespacedKey(graveManager.getPlugin(), "is_compass");
+
+        for (int i = 0; i < player.getInventory().getSize(); i++) {
+            ItemStack item = player.getInventory().getItem(i);
+            if (item != null && item.hasItemMeta() && item.getItemMeta().getPersistentDataContainer().has(isCompassKey, PersistentDataType.BYTE)) {
+                player.getInventory().setItem(i, null);
+            }
+        }
+
+        List<Grave> graves = graveManager.getGravesByPlayer(player.getUniqueId());
+        if (graves.isEmpty()) return;
+
+        ItemStack compass = graveManager.createRecoveryCompass(graves.get(0));
+        player.getInventory().addItem(compass);
+    }
+
+    @EventHandler
+    public void onPlayerDropItem(PlayerDropItemEvent event) {
+        ItemStack item = event.getItemDrop().getItemStack();
+        if (isCompass(item)) {
+            event.getItemDrop().remove();
+            event.getPlayer().sendMessage(ColorUtil.parse(configManager.getPrefixedString("compass-vanished")));
+        }
+    }
+
+    @EventHandler
+    public void onInventoryClick(InventoryClickEvent event) {
+        ItemStack current = event.getCurrentItem();
+        if (isCompass(current) && event.getClickedInventory() != null && event.getClickedInventory().getType() != InventoryType.PLAYER) {
+            event.setCancelled(true);
+            return;
+        }
+
+        ItemStack cursor = event.getCursor();
+        if (isCompass(cursor) && event.getClickedInventory() != null && event.getClickedInventory().getType() != InventoryType.PLAYER) {
+            event.setCancelled(true);
+            return;
+        }
+
+        if (event.getAction() == InventoryAction.MOVE_TO_OTHER_INVENTORY && isCompass(current)) {
+            if (event.getView().getTopInventory().getType() != InventoryType.CRAFTING) {
+                event.setCancelled(true);
+            }
+        }
+    }
+
+    @EventHandler
+    public void onInventoryDrag(InventoryDragEvent event) {
+        ItemStack dragged = event.getOldCursor();
+        if (isCompass(dragged)) {
+            for (int rawSlot : event.getRawSlots()) {
+                if (rawSlot < event.getView().getTopInventory().getSize() && event.getView().getTopInventory().getType() != InventoryType.CRAFTING) {
+                    event.setCancelled(true);
+                    return;
+                }
+            }
+        }
+    }
+}

@@ -1,16 +1,22 @@
-name: PerchEggs
-version: 1.0.0
-main: me.perch.Eggs
-api-version: 1.21
-author: KayaLambrex
-permissions:
-  percheggs.use:
-    description: Allows using the Perch Eggs
-    default: true
-  percheggs.admin:
-    description: Allows giving Perch Eggs
-    default: op
+name: EvergreenGraves
+version: '26.8.1'
+main: ever.green.Graves
+api-version: '1.20'
+description: Graves plugin for the Evergreen Minecraft server
+authors: [KayaLambrechts]
+
+softdepend:
+  - PlaceholderAPI
+
 commands:
-  percheggs:
-    description: Main command for PerchEggs
-    usage: /percheggs give <singleuse|multipleuse> [amount]
+  graves:
+    description: View, share, or teleport to your active graves.
+    usage: /<command> [share|tp]
+
+permissions:
+  evergreen.graves.loototherpeoplesgraves:
+    description: Allows a player to bypass ownership checks and loot any grave.
+    default: op
+  graves.tp:
+    description: Allows teleporting to your own graves.
+    default: op
