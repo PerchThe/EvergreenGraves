@@ -14,6 +14,9 @@ commands:
     usage: /<command> [share|tp]
 
 permissions:
+  evergreen.graves.donotspawnagrave:
+    description: Prevents spawning a grave and prevents dropping items on death
+    default: false
   evergreen.graves.loototherpeoplesgraves:
     description: Allows a player to bypass ownership checks and loot any grave.
     default: op

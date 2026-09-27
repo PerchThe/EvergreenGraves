@@ -74,7 +74,18 @@ public class GraveManager {
             startZ = (int) Math.floor(Math.max(minZ, Math.min(maxZ, startZ)));
         }
 
-        for (int r = 0; r <= 25; r++) {
+        // Pass 1: Search nearby in the same cave/room first (radius 0..5, vertical 0..±6)
+        Location localSafe = searchArea(world, border, start, startX, startY, startZ, 5, 6);
+        if (localSafe != null) {
+            return localSafe;
+        }
+
+        // Pass 2: Fallback wider search (radius 0..25, vertical 0..±35)
+        return searchArea(world, border, start, startX, startY, startZ, 25, 35);
+    }
+
+    private Location searchArea(org.bukkit.World world, WorldBorder border, Location start, int startX, int startY, int startZ, int maxRadius, int maxYOffset) {
+        for (int r = 0; r <= maxRadius; r++) {
             for (int x = -r; x <= r; x++) {
                 for (int z = -r; z <= r; z++) {
                     if (Math.abs(x) != r && Math.abs(z) != r) continue;
@@ -82,26 +93,30 @@ public class GraveManager {
                     int checkX = startX + x;
                     int checkZ = startZ + z;
 
-                    int chunkX = checkX >> 4;
-                    int chunkZ = checkZ >> 4;
-                    if (!world.isChunkLoaded(chunkX, chunkZ)) continue;
+                    if (!world.isChunkLoaded(checkX >> 4, checkZ >> 4)) continue;
 
-                    for (int yOffset = 35; yOffset >= -35; yOffset--) {
-                        int y = startY + yOffset;
-                        if (y < world.getMinHeight() || y >= world.getMaxHeight()) continue;
+                    // Expand outward from 0: 0, -1, +1, -2, +2... (prioritizing downward so mid-air deaths land on the cave floor)
+                    for (int d = 0; d <= maxYOffset; d++) {
+                        int[] offsets = (d == 0) ? new int[]{0} : new int[]{-d, d};
+                        for (int yOffset : offsets) {
+                            int y = startY + yOffset;
+                            if (y < world.getMinHeight() || y >= world.getMaxHeight()) continue;
 
-                        Location candidate = new Location(world, checkX + 0.5, y, checkZ + 0.5);
-                        if (!border.isInside(candidate)) continue;
+                            Location candidate = new Location(world, checkX + 0.5, y, checkZ + 0.5);
+                            if (!border.isInside(candidate)) continue;
 
-                        Material floor = world.getBlockAt(checkX, y - 1, checkZ).getType();
-                        Material space1 = world.getBlockAt(checkX, y, checkZ).getType();
-                        Material space2 = world.getBlockAt(checkX, y + 1, checkZ).getType();
+                            Location blockLoc = new Location(world, checkX, y, checkZ);
+                            if (blockToGraveId.containsKey(blockLoc)) continue;
 
-                        if (isSafeFloor(floor) && isSafeSpace(space1) && isSafeSpace(space2)) {
-                            Location safeLoc = new Location(world, checkX, y, checkZ);
-                            safeLoc.setYaw(start.getYaw());
-                            safeLoc.setPitch(start.getPitch());
-                            return safeLoc;
+                            Material floor = world.getBlockAt(checkX, y - 1, checkZ).getType();
+                            Material space1 = world.getBlockAt(checkX, y, checkZ).getType();
+                            Material space2 = world.getBlockAt(checkX, y + 1, checkZ).getType();
+
+                            if (isSafeFloor(floor) && isSafeSpace(space1) && isSafeSpace(space2)) {
+                                blockLoc.setYaw(start.getYaw());
+                                blockLoc.setPitch(start.getPitch());
+                                return blockLoc;
+                            }
                         }
                     }
                 }

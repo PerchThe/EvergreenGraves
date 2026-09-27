@@ -194,6 +194,16 @@ public class GraveListener implements Listener {
     public void onPlayerDeath(PlayerDeathEvent event) {
         Player player = event.getPlayer();
 
+        if (player.hasPermission("evergreen.graves.donotspawnagrave")) {
+            event.setKeepInventory(false);
+            event.setKeepLevel(false);
+            event.getDrops().clear();
+            event.getItemsToKeep().clear();
+            event.setDroppedExp(0);
+            player.getInventory().clear();
+            return;
+        }
+
         if (player.hasPermission("evergreen.graves.keepinventory")) {
             event.setKeepInventory(true);
             event.setKeepLevel(true);
