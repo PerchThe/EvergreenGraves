@@ -45,7 +45,15 @@ public class GravesCommand implements CommandExecutor {
                         .replace("%y%", String.valueOf(loc.getBlockY()))
                         .replace("%z%", String.valueOf(loc.getBlockZ()))
                         .replace("%world%", loc.getWorld().getName());
-                Bukkit.broadcast(ColorUtil.parse(msg));
+                Component base = ColorUtil.parse(msg);
+                String tpposCmd = "/tppos " + loc.getBlockX() + " " + loc.getBlockY() + " " + loc.getBlockZ() + " " + loc.getWorld().getName();
+                Component clickable = base
+                        .hoverEvent(HoverEvent.showText(ColorUtil.parse("&#7db597Click to autofill &#48ab76" + tpposCmd)))
+                        .clickEvent(ClickEvent.suggestCommand(tpposCmd));
+                for (Player online : Bukkit.getOnlinePlayers()) {
+                    online.sendMessage(online.hasPermission("essentials.tppos") ? clickable : base);
+                }
+                Bukkit.getConsoleSender().sendMessage(base);
             }
             return true;
         }
@@ -126,7 +134,14 @@ public class GravesCommand implements CommandExecutor {
             Location l = g.getLocation();
 
             String listLine = "&#7db597• &#48ab76" + l.getWorld().getName() + " &#7db597(" + l.getBlockX() + ", " + l.getBlockY() + ", " + l.getBlockZ() + ")";
-            Component line = ColorUtil.parse(listLine)
+            Component coordsComp = ColorUtil.parse(listLine);
+            if (player.hasPermission("essentials.tppos")) {
+                String tpposCmd = "/tppos " + l.getBlockX() + " " + l.getBlockY() + " " + l.getBlockZ() + " " + l.getWorld().getName();
+                coordsComp = coordsComp
+                        .hoverEvent(HoverEvent.showText(ColorUtil.parse("&#7db597Click to autofill &#48ab76" + tpposCmd)))
+                        .clickEvent(ClickEvent.suggestCommand(tpposCmd));
+            }
+            Component line = coordsComp
                     .append(ColorUtil.parse(" &#48ab76[SHARE]").hoverEvent(HoverEvent.showText(Component.text("Share to chat"))).clickEvent(ClickEvent.runCommand("/graves share " + g.getId())));
 
             if (player.hasPermission("evergreen.graves.tp")) {

@@ -286,6 +286,12 @@ public class GraveListener implements Listener {
                 .replace("%world%", centerLoc.getWorld().getName());
 
         Component message = ColorUtil.parse(deathMsgRaw);
+        if (player.hasPermission("essentials.tppos")) {
+            String tpposCmd = "/tppos " + centerLoc.getBlockX() + " " + centerLoc.getBlockY() + " " + centerLoc.getBlockZ() + " " + centerLoc.getWorld().getName();
+            message = message
+                    .hoverEvent(HoverEvent.showText(ColorUtil.parse("&#7db597Click to autofill &#48ab76" + tpposCmd)))
+                    .clickEvent(ClickEvent.suggestCommand(tpposCmd));
+        }
 
         Component shareButton = ColorUtil.parse(" &#48ab76[SHARE]")
                 .hoverEvent(HoverEvent.showText(ColorUtil.parse(configManager.getRawString("share-hover"))))
