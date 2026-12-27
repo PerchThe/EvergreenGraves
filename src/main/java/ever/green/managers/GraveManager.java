@@ -25,7 +25,12 @@ public class GraveManager {
     private final ConfigManager configManager;
     private final Map<String, Grave> activeGraves = new ConcurrentHashMap<>();
     private final Map<UUID, String> interactionToGraveId = new ConcurrentHashMap<>();
-    private final Map<Location, String> blockToGraveId = new ConcurrentHashMap<>();
+    private final Map<String, String> blockToGraveId = new ConcurrentHashMap<>();
+
+    private static String blockKey(Location loc) {
+        if (loc == null || loc.getWorld() == null) return null;
+        return loc.getWorld().getName() + ":" + loc.getBlockX() + ":" + loc.getBlockY() + ":" + loc.getBlockZ();
+    }
 
     private final NamespacedKey graveEntityKey;
     private final NamespacedKey graveIdKey;
@@ -106,7 +111,8 @@ public class GraveManager {
                             if (!border.isInside(candidate)) continue;
 
                             Location blockLoc = new Location(world, checkX, y, checkZ);
-                            if (blockToGraveId.containsKey(blockLoc)) continue;
+                            String bKey = blockKey(blockLoc);
+                            if (bKey != null && blockToGraveId.containsKey(bKey)) continue;
 
                             Material floor = world.getBlockAt(checkX, y - 1, checkZ).getType();
                             Material space1 = world.getBlockAt(checkX, y, checkZ).getType();
@@ -201,7 +207,8 @@ public class GraveManager {
             skull.setBlockData(rotatable);
             skull.update(true, false);
         }
-        blockToGraveId.put(block.getLocation(), grave.getId());
+        String placedKey = blockKey(block.getLocation());
+        if (placedKey != null) blockToGraveId.put(placedKey, grave.getId());
 
         List<UUID> stands = new ArrayList<>();
         List<String> lines = configManager.getHologramLines();
@@ -352,7 +359,8 @@ public class GraveManager {
         if (block.getType() == Material.PLAYER_HEAD) {
             block.setType(Material.AIR);
         }
-        blockToGraveId.remove(block.getLocation());
+        String removedKey = blockKey(block.getLocation());
+        if (removedKey != null) blockToGraveId.remove(removedKey);
 
         for (UUID uuid : grave.getArmorStandUuids()) {
             removeEntity(uuid);
@@ -442,7 +450,15 @@ public class GraveManager {
     }
 
     public Grave getByInteraction(UUID id) { String gid = interactionToGraveId.get(id); return gid != null ? activeGraves.get(gid) : null; }
-    public Grave getByBlockLocation(Location loc) { String gid = blockToGraveId.get(loc); return gid != null ? activeGraves.get(gid) : null; }
+    public Grave getByBlockLocation(Location loc) {
+        String key = blockKey(loc);
+        if (key == null) return null;
+        String gid = blockToGraveId.get(key);
+        return gid != null ? activeGraves.get(gid) : null;
+    }
+    public boolean isGraveEntity(Entity entity) {
+        return entity != null && entity.getPersistentDataContainer().has(graveEntityKey, PersistentDataType.BYTE);
+    }
     public Grave getGraveById(String id) { return activeGraves.get(id); }
     public List<Grave> getGravesByPlayer(UUID uuid) { return activeGraves.values().stream().filter(g -> g.getOwnerUuid().equals(uuid)).sorted(Comparator.comparingLong(Grave::getCreatedAt).reversed()).toList(); }
 

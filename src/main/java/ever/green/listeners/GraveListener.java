@@ -12,6 +12,7 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
 import org.bukkit.entity.*;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -20,9 +21,11 @@ import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.block.BlockFromToEvent;
+import org.bukkit.event.block.BlockPhysicsEvent;
 import org.bukkit.event.block.BlockPistonExtendEvent;
 import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.InventoryAction;
@@ -144,20 +147,40 @@ public class GraveListener implements Listener {
         triggerClaim(event.getPlayer(), grave);
     }
 
-    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
-    public void onEntityExplode(EntityExplodeEvent event) {
-        event.blockList().removeIf(block -> graveManager.getByBlockLocation(block.getLocation()) != null);
+    private boolean isGraveOrSupportBlock(Block block) {
+        if (block == null) return false;
+        if (graveManager.getByBlockLocation(block.getLocation()) != null) return true;
+        return graveManager.getByBlockLocation(block.getRelative(BlockFace.UP).getLocation()) != null;
     }
 
-    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onGraveEntityEnvironmentalDamage(EntityDamageEvent event) {
+        if (graveManager.isGraveEntity(event.getEntity())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onEntityExplode(EntityExplodeEvent event) {
+        event.blockList().removeIf(this::isGraveOrSupportBlock);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBlockExplode(BlockExplodeEvent event) {
-        event.blockList().removeIf(block -> graveManager.getByBlockLocation(block.getLocation()) != null);
+        event.blockList().removeIf(this::isGraveOrSupportBlock);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onBlockPhysics(BlockPhysicsEvent event) {
+        if (graveManager.getByBlockLocation(event.getBlock().getLocation()) != null) {
+            event.setCancelled(true);
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onPistonExtend(BlockPistonExtendEvent event) {
         for (Block b : event.getBlocks()) {
-            if (graveManager.getByBlockLocation(b.getLocation()) != null) {
+            if (isGraveOrSupportBlock(b)) {
                 event.setCancelled(true);
                 return;
             }
@@ -167,7 +190,7 @@ public class GraveListener implements Listener {
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onPistonRetract(BlockPistonRetractEvent event) {
         for (Block b : event.getBlocks()) {
-            if (graveManager.getByBlockLocation(b.getLocation()) != null) {
+            if (isGraveOrSupportBlock(b)) {
                 event.setCancelled(true);
                 return;
             }
