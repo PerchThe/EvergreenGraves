@@ -7,6 +7,7 @@ authors: [KayaLambrechts]
 
 softdepend:
   - PlaceholderAPI
+  - GriefPrevention
 
 commands:
   graves:
@@ -17,9 +18,18 @@ permissions:
   evergreen.graves.donotspawnagrave:
     description: Prevents spawning a grave and prevents dropping items on death
     default: false
+  evergreen.graves.keepinventory:
+    description: Keeps inventory and XP on death without spawning a grave.
+    default: false
   evergreen.graves.loototherpeoplesgraves:
     description: Allows a player to bypass ownership checks and loot any grave.
     default: op
-  graves.tp:
+  evergreen.graves.others:
+    description: Allows viewing and teleporting to other players' graves.
+    default: op
+  evergreen.graves.tp:
     description: Allows teleporting to your own graves.
+    default: op
+  graves.tp:
+    description: Legacy alias allowing teleporting to your own graves.
     default: op

@@ -8,7 +8,7 @@ visuals:
 
 particles:
   spawn-particle: "SOUL_FIRE_FLAME"
-  ambient-particle: "TOWN_AURA"
+  ambient-particle: "MYCELIUM"
   loot-particle: "SCULK_SOUL"
 
 sounds:

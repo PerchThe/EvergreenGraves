@@ -14,11 +14,15 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.CompassMeta;
 import org.bukkit.persistence.PersistentDataType;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
 public class GraveManager {
+
+    public static final NamespacedKey EDITOR_ACTIVE_KEY = new NamespacedKey("evergreen", "editor_active");
 
     private final Graves plugin;
     private final DatabaseManager databaseManager;
@@ -47,6 +51,14 @@ public class GraveManager {
 
     public Graves getPlugin() { return plugin; }
 
+    public boolean isPlayerInExternalEditor(Player player) {
+        if (player == null) return false;
+        if (player.getPersistentDataContainer().has(EDITOR_ACTIVE_KEY, PersistentDataType.STRING)) {
+            return true;
+        }
+        return player.hasMetadata("evergreen_editor_active");
+    }
+
     public void loadActiveGraves() {
         for (Grave grave : databaseManager.loadAllGraves()) {
             if (grave.isExpired()) {
@@ -60,6 +72,10 @@ public class GraveManager {
     }
 
     public Location findSafeLocation(Location start) {
+        return findSafeLocation(start, null);
+    }
+
+    public Location findSafeLocation(Location start, Player player) {
         org.bukkit.World world = start.getWorld();
         WorldBorder border = world.getWorldBorder();
 
@@ -80,16 +96,16 @@ public class GraveManager {
         }
 
         // Pass 1: Search nearby in the same cave/room first (radius 0..5, vertical 0..±6)
-        Location localSafe = searchArea(world, border, start, startX, startY, startZ, 5, 6);
+        Location localSafe = searchArea(world, border, start, player, startX, startY, startZ, 5, 6);
         if (localSafe != null) {
             return localSafe;
         }
 
         // Pass 2: Fallback wider search (radius 0..25, vertical 0..±35)
-        return searchArea(world, border, start, startX, startY, startZ, 25, 35);
+        return searchArea(world, border, start, player, startX, startY, startZ, 25, 35);
     }
 
-    private Location searchArea(org.bukkit.World world, WorldBorder border, Location start, int startX, int startY, int startZ, int maxRadius, int maxYOffset) {
+    private Location searchArea(org.bukkit.World world, WorldBorder border, Location start, Player player, int startX, int startY, int startZ, int maxRadius, int maxYOffset) {
         for (int r = 0; r <= maxRadius; r++) {
             for (int x = -r; x <= r; x++) {
                 for (int z = -r; z <= r; z++) {
@@ -118,7 +134,7 @@ public class GraveManager {
                             Material space1 = world.getBlockAt(checkX, y, checkZ).getType();
                             Material space2 = world.getBlockAt(checkX, y + 1, checkZ).getType();
 
-                            if (isSafeFloor(floor) && isSafeSpace(space1) && isSafeSpace(space2)) {
+                            if (isSafeFloor(floor) && isSafeGravePlacement(space1) && isSafeSpace(space2) && canPlaceInClaim(player, blockLoc)) {
                                 blockLoc.setYaw(start.getYaw());
                                 blockLoc.setPitch(start.getPitch());
                                 return blockLoc;
@@ -135,8 +151,45 @@ public class GraveManager {
         return type.isSolid() && type != Material.MAGMA_BLOCK && type != Material.CACTUS && type != Material.CAMPFIRE && type != Material.SOUL_CAMPFIRE;
     }
 
+    private boolean isSafeGravePlacement(Material type) {
+        if (type.isAir()) return true;
+        String name = type.name();
+        return name.equals("SHORT_GRASS")
+                || name.equals("GRASS")
+                || name.equals("TALL_GRASS")
+                || name.equals("FERN")
+                || name.equals("LARGE_FERN")
+                || name.equals("DEAD_BUSH")
+                || name.equals("SNOW");
+    }
+
     private boolean isSafeSpace(Material type) {
         return !type.isSolid() && type != Material.LAVA && type != Material.WATER && type != Material.FIRE && type != Material.SOUL_FIRE;
+    }
+
+    private boolean canPlaceInClaim(Player player, Location loc) {
+        if (player == null || loc == null) return true;
+        if (Bukkit.getPluginManager().getPlugin("GriefPrevention") == null) return true;
+        try {
+            Class<?> gpClass = Class.forName("me.ryanhamshire.GriefPrevention.GriefPrevention");
+            Field instanceField = gpClass.getField("instance");
+            Object gp = instanceField.get(null);
+            if (gp == null) return true;
+            Field dataStoreField = gpClass.getField("dataStore");
+            Object dataStore = dataStoreField.get(gp);
+            if (dataStore == null) return true;
+
+            Class<?> claimClass = Class.forName("me.ryanhamshire.GriefPrevention.Claim");
+            Method getClaimAt = dataStore.getClass().getMethod("getClaimAt", Location.class, boolean.class, claimClass);
+            Object claim = getClaimAt.invoke(dataStore, loc, false, null);
+            if (claim == null) return true;
+
+            Method allowBuild = claimClass.getMethod("allowBuild", Player.class, Material.class);
+            Object denial = allowBuild.invoke(claim, player, Material.PLAYER_HEAD);
+            return denial == null;
+        } catch (Throwable ignored) {
+            return true;
+        }
     }
 
     private org.bukkit.block.BlockFace yawToFace(float yaw) {
@@ -191,7 +244,10 @@ public class GraveManager {
 
         for (Entity nearby : loc.getWorld().getNearbyEntities(centerLoc, 2.5, 2.5, 2.5)) {
             if (nearby.getPersistentDataContainer().has(graveEntityKey, PersistentDataType.BYTE)) {
-                nearby.remove();
+                String nearbyGraveId = nearby.getPersistentDataContainer().get(graveIdKey, PersistentDataType.STRING);
+                if (nearbyGraveId == null || grave.getId().equals(nearbyGraveId) || !activeGraves.containsKey(nearbyGraveId)) {
+                    nearby.remove();
+                }
             }
         }
 
@@ -201,7 +257,12 @@ public class GraveManager {
 
         org.bukkit.block.BlockState state = block.getState();
         if (state instanceof org.bukkit.block.Skull skull) {
-            skull.setOwningPlayer(Bukkit.getOfflinePlayer(grave.getOwnerUuid()));
+            Player onlineOwner = Bukkit.getPlayer(grave.getOwnerUuid());
+            if (onlineOwner != null) {
+                skull.setPlayerProfile(onlineOwner.getPlayerProfile());
+            } else {
+                skull.setOwningPlayer(Bukkit.getOfflinePlayer(grave.getOwnerUuid()));
+            }
             org.bukkit.block.data.Rotatable rotatable = (org.bukkit.block.data.Rotatable) skull.getBlockData();
             rotatable.setRotation(yawToFace(loc.getYaw()));
             skull.setBlockData(rotatable);
@@ -254,12 +315,21 @@ public class GraveManager {
     }
 
     public void claimGrave(Player player, Grave grave) {
+        if (player == null || grave == null) return;
+        if (!activeGraves.containsKey(grave.getId())) return;
+        if (isPlayerInExternalEditor(player)) {
+            player.sendMessage(ColorUtil.parse("&#ff5555You cannot claim a grave while in an editor mode. Exit your editor first!"));
+            return;
+        }
+
         ItemStack[] contents = grave.getContents();
         boolean hasLeftovers = false;
+        int invSize = player.getInventory().getSize();
 
         for (int i = 0; i < contents.length; i++) {
             ItemStack item = contents[i];
             if (item == null || item.getType().isAir()) continue;
+            if (i >= invSize) continue;
 
             ItemStack current = player.getInventory().getItem(i);
             if (current == null || current.getType().isAir()) {

@@ -20,14 +20,67 @@ import org.bukkit.persistence.PersistentDataType;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class GravesCommand implements CommandExecutor {
+    private static final long SHARE_COOLDOWN_MS = 10_000L;
+
     private final GraveManager graveManager;
     private final ConfigManager configManager;
+    private final Map<UUID, Long> shareCooldowns = new ConcurrentHashMap<>();
 
     public GravesCommand(GraveManager graveManager, ConfigManager configManager) {
         this.graveManager = graveManager;
         this.configManager = configManager;
+    }
+
+    private boolean hasTpPermission(Player player) {
+        return player.hasPermission("evergreen.graves.tp") || player.hasPermission("graves.tp");
+    }
+
+    private Location findSafeTeleportLocation(Location graveLoc) {
+        org.bukkit.World world = graveLoc.getWorld();
+        if (world == null) return graveLoc.clone().add(0.5, 1.0, 0.5);
+
+        int bx = graveLoc.getBlockX();
+        int by = graveLoc.getBlockY();
+        int bz = graveLoc.getBlockZ();
+
+        // Preferred: standing directly above the grave head (feet at y+1, head at y+2)
+        if (isPassable(world, bx, by + 1, bz) && isPassable(world, bx, by + 2, bz)) {
+            return new Location(world, bx + 0.5, by + 1.0, bz + 0.5, graveLoc.getYaw(), graveLoc.getPitch());
+        }
+        // Fallback for 2-high tunnels: stand on the grave block itself (feet at y, head at y+1)
+        if (isPassable(world, bx, by + 1, bz)) {
+            return new Location(world, bx + 0.5, by, bz + 0.5, graveLoc.getYaw(), graveLoc.getPitch());
+        }
+        // Search adjacent blocks within 2 blocks for 2-block headroom
+        for (int r = 1; r <= 2; r++) {
+            for (int dx = -r; dx <= r; dx++) {
+                for (int dz = -r; dz <= r; dz++) {
+                    for (int dy = -1; dy <= 1; dy++) {
+                        int tx = bx + dx;
+                        int ty = by + dy;
+                        int tz = bz + dz;
+                        if (ty < world.getMinHeight() + 1 || ty + 1 >= world.getMaxHeight()) continue;
+                        if (world.getBlockAt(tx, ty - 1, tz).getType().isSolid()
+                                && isPassable(world, tx, ty, tz)
+                                && isPassable(world, tx, ty + 1, tz)) {
+                            return new Location(world, tx + 0.5, ty, tz + 0.5, graveLoc.getYaw(), graveLoc.getPitch());
+                        }
+                    }
+                }
+            }
+        }
+        return new Location(world, bx + 0.5, by, bz + 0.5, graveLoc.getYaw(), graveLoc.getPitch());
+    }
+
+    private boolean isPassable(org.bukkit.World world, int x, int y, int z) {
+        if (y < world.getMinHeight() || y >= world.getMaxHeight()) return false;
+        org.bukkit.Material type = world.getBlockAt(x, y, z).getType();
+        return !type.isSolid() && type != org.bukkit.Material.LAVA;
     }
 
     @Override
@@ -37,10 +90,19 @@ public class GravesCommand implements CommandExecutor {
         if (args.length >= 2 && args[0].equalsIgnoreCase("share")) {
             Grave grave = graveManager.getGraveById(args[1]);
             if (grave != null && (grave.getOwnerUuid().equals(player.getUniqueId()) || player.hasPermission("evergreen.graves.loototherpeoplesgraves"))) {
+                long now = System.currentTimeMillis();
+                Long last = shareCooldowns.get(player.getUniqueId());
+                if (last != null && (now - last) < SHARE_COOLDOWN_MS) {
+                    long remainingSec = Math.max(1L, (SHARE_COOLDOWN_MS - (now - last) + 999L) / 1000L);
+                    player.sendMessage(ColorUtil.parse(configManager.getRawString("prefix") + "&#ff5555Please wait " + remainingSec + "s before sharing grave coordinates again."));
+                    return true;
+                }
+                shareCooldowns.put(player.getUniqueId(), now);
+
                 Location loc = grave.getLocation();
 
                 String msg = configManager.getRawString("shared-format")
-                        .replace("%player%", player.getName())
+                        .replace("%player%", grave.getOwnerName())
                         .replace("%x%", String.valueOf(loc.getBlockX()))
                         .replace("%y%", String.valueOf(loc.getBlockY()))
                         .replace("%z%", String.valueOf(loc.getBlockZ()))
@@ -59,13 +121,19 @@ public class GravesCommand implements CommandExecutor {
         }
 
         if (args.length >= 2 && args[0].equalsIgnoreCase("tp")) {
-            if (!player.hasPermission("evergreen.graves.tp")) {
+            if (!hasTpPermission(player)) {
                 player.sendMessage(configManager.getMessage("no-permission"));
                 return true;
             }
             Grave grave = graveManager.getGraveById(args[1]);
             if (grave != null) {
-                player.teleportAsync(grave.getLocation().clone().add(0, 1, 0));
+                boolean isOwner = grave.getOwnerUuid().equals(player.getUniqueId());
+                boolean isStaff = player.hasPermission("evergreen.graves.others") || player.hasPermission("evergreen.graves.loototherpeoplesgraves");
+                if (!isOwner && !isStaff) {
+                    player.sendMessage(configManager.getMessage("no-permission"));
+                    return true;
+                }
+                player.teleportAsync(findSafeTeleportLocation(grave.getLocation()));
                 player.sendMessage(configManager.getMessage("tp-success"));
             }
             return true;
@@ -144,7 +212,7 @@ public class GravesCommand implements CommandExecutor {
             Component line = coordsComp
                     .append(ColorUtil.parse(" &#48ab76[SHARE]").hoverEvent(HoverEvent.showText(Component.text("Share to chat"))).clickEvent(ClickEvent.runCommand("/graves share " + g.getId())));
 
-            if (player.hasPermission("evergreen.graves.tp")) {
+            if (hasTpPermission(player)) {
                 line = line.append(ColorUtil.parse(" &#48ab76[TP]").hoverEvent(HoverEvent.showText(Component.text("Teleport to this grave"))).clickEvent(ClickEvent.runCommand("/graves tp " + g.getId())));
             }
             player.sendMessage(line);
