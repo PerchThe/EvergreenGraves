@@ -95,56 +95,80 @@ public class GraveManager {
             startZ = (int) Math.floor(Math.max(minZ, Math.min(maxZ, startZ)));
         }
 
-        // Pass 1: Search nearby in the same cave/room first (radius 0..5, vertical 0..±6)
-        Location localSafe = searchArea(world, border, start, player, startX, startY, startZ, 5, 6);
+        // Pass 1: Same room / floor nearby (r <= 8, |dy| <= 4), strongly preferring same Y-level
+        Location localSafe = searchBestInArea(world, border, start, player, startX, startY, startZ, 8, 4, 3);
         if (localSafe != null) {
             return localSafe;
         }
 
-        // Pass 2: Fallback wider search (radius 0..25, vertical 0..±35)
-        return searchArea(world, border, start, player, startX, startY, startZ, 25, 35);
+        // Pass 2: Wider horizontal search on roughly the same level (r <= 25, |dy| <= 8)
+        // Prevents deaths near/inside untrusted claims from dropping 20-35 blocks into a cave below
+        // when valid ground exists horizontally on the same floor.
+        Location levelSafe = searchBestInArea(world, border, start, player, startX, startY, startZ, 25, 8, 4);
+        if (levelSafe != null) {
+            return levelSafe;
+        }
+
+        // Pass 3: Full vertical fallback (e.g. mid-air elytra death or cliff/void), closest true 3D distance
+        return searchBestInArea(world, border, start, player, startX, startY, startZ, 25, 35, 1);
     }
 
-    private Location searchArea(org.bukkit.World world, WorldBorder border, Location start, Player player, int startX, int startY, int startZ, int maxRadius, int maxYOffset) {
-        for (int r = 0; r <= maxRadius; r++) {
-            for (int x = -r; x <= r; x++) {
-                for (int z = -r; z <= r; z++) {
-                    if (Math.abs(x) != r && Math.abs(z) != r) continue;
+    private Location searchBestInArea(org.bukkit.World world, WorldBorder border, Location start, Player player,
+                                      int startX, int startY, int startZ, int maxRadius, int maxYOffset, int yWeight) {
+        Location best = null;
+        long bestScore = Long.MAX_VALUE;
 
-                    int checkX = startX + x;
-                    int checkZ = startZ + z;
+        for (int dx = -maxRadius; dx <= maxRadius; dx++) {
+            int checkX = startX + dx;
+            for (int dz = -maxRadius; dz <= maxRadius; dz++) {
+                int checkZ = startZ + dz;
 
-                    if (!world.isChunkLoaded(checkX >> 4, checkZ >> 4)) continue;
+                long horizSq = (long) dx * dx + (long) dz * dz;
+                // Prune columns that cannot possibly beat our current best candidate
+                if (horizSq * 4L > bestScore) continue;
 
-                    // Expand outward from 0: 0, -1, +1, -2, +2... (prioritizing downward so mid-air deaths land on the cave floor)
-                    for (int d = 0; d <= maxYOffset; d++) {
-                        int[] offsets = (d == 0) ? new int[]{0} : new int[]{-d, d};
-                        for (int yOffset : offsets) {
-                            int y = startY + yOffset;
-                            if (y < world.getMinHeight() || y >= world.getMaxHeight()) continue;
+                if (!world.isChunkLoaded(checkX >> 4, checkZ >> 4)) continue;
 
-                            Location candidate = new Location(world, checkX + 0.5, y, checkZ + 0.5);
-                            if (!border.isInside(candidate)) continue;
+                for (int d = 0; d <= maxYOffset; d++) {
+                    long weightedY = (long) d * yWeight;
+                    long minPossibleScore = (horizSq + weightedY * weightedY) * 4L;
+                    if (minPossibleScore > bestScore) break;
 
-                            Location blockLoc = new Location(world, checkX, y, checkZ);
-                            String bKey = blockKey(blockLoc);
-                            if (bKey != null && blockToGraveId.containsKey(bKey)) continue;
+                    int[] offsets = (d == 0) ? new int[]{0} : new int[]{-d, d};
+                    for (int yOffset : offsets) {
+                        int y = startY + yOffset;
+                        if (y < world.getMinHeight() || y >= world.getMaxHeight()) continue;
 
-                            Material floor = world.getBlockAt(checkX, y - 1, checkZ).getType();
-                            Material space1 = world.getBlockAt(checkX, y, checkZ).getType();
-                            Material space2 = world.getBlockAt(checkX, y + 1, checkZ).getType();
+                        // Tie-breaker: prefer dy == 0 (0), then slightly below (1), then above (2)
+                        long tieBreak = (yOffset == 0) ? 0L : (yOffset < 0 ? 1L : 2L);
+                        long score = (horizSq + weightedY * weightedY) * 4L + tieBreak;
+                        if (score >= bestScore) continue;
 
-                            if (isSafeFloor(floor) && isSafeGravePlacement(space1) && isSafeSpace(space2) && canPlaceInClaim(player, blockLoc)) {
-                                blockLoc.setYaw(start.getYaw());
-                                blockLoc.setPitch(start.getPitch());
-                                return blockLoc;
-                            }
+                        Location candidate = new Location(world, checkX + 0.5, y, checkZ + 0.5);
+                        if (!border.isInside(candidate)) continue;
+
+                        Location blockLoc = new Location(world, checkX, y, checkZ);
+                        String bKey = blockKey(blockLoc);
+                        if (bKey != null && blockToGraveId.containsKey(bKey)) continue;
+
+                        Material floor = world.getBlockAt(checkX, y - 1, checkZ).getType();
+                        Material space1 = world.getBlockAt(checkX, y, checkZ).getType();
+                        Material space2 = world.getBlockAt(checkX, y + 1, checkZ).getType();
+
+                        if (isSafeFloor(floor) && isSafeGravePlacement(space1) && isSafeSpace(space2) && canPlaceInClaim(player, blockLoc)) {
+                            bestScore = score;
+                            best = blockLoc;
                         }
                     }
                 }
             }
         }
-        return null;
+
+        if (best != null) {
+            best.setYaw(start.getYaw());
+            best.setPitch(start.getPitch());
+        }
+        return best;
     }
 
     private boolean isSafeFloor(Material type) {
@@ -160,7 +184,9 @@ public class GraveManager {
                 || name.equals("FERN")
                 || name.equals("LARGE_FERN")
                 || name.equals("DEAD_BUSH")
-                || name.equals("SNOW");
+                || name.equals("SNOW")
+                || name.equals("GLOW_LICHEN")
+                || name.equals("SCULK_VEIN");
     }
 
     private boolean isSafeSpace(Material type) {
