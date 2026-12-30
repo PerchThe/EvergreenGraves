@@ -108,12 +108,16 @@ public class GravesCommand implements CommandExecutor {
                         .replace("%z%", String.valueOf(loc.getBlockZ()))
                         .replace("%world%", loc.getWorld().getName());
                 Component base = ColorUtil.parse(msg);
-                String tpposCmd = "/tppos " + loc.getBlockX() + " " + loc.getBlockY() + " " + loc.getBlockZ() + " " + loc.getWorld().getName();
-                Component clickable = base
-                        .hoverEvent(HoverEvent.showText(ColorUtil.parse("&#7db597Click to autofill &#48ab76" + tpposCmd)))
+                String coordsStr = loc.getBlockX() + " " + loc.getBlockY() + " " + loc.getBlockZ();
+                String tpposCmd = "/tppos " + coordsStr + " " + loc.getWorld().getName();
+                Component staffClickable = base
+                        .hoverEvent(HoverEvent.showText(ColorUtil.parse("&#7db597Click here &fto autofill &#48ab76" + tpposCmd)))
                         .clickEvent(ClickEvent.suggestCommand(tpposCmd));
+                Component playerClickable = base
+                        .hoverEvent(HoverEvent.showText(ColorUtil.parse("&#7db597Click here &fto copy &#48ab76" + coordsStr)))
+                        .clickEvent(ClickEvent.copyToClipboard(coordsStr));
                 for (Player online : Bukkit.getOnlinePlayers()) {
-                    online.sendMessage(online.hasPermission("essentials.tppos") ? clickable : base);
+                    online.sendMessage(online.hasPermission("essentials.tppos") ? staffClickable : playerClickable);
                 }
                 Bukkit.getConsoleSender().sendMessage(base);
             }
@@ -182,8 +186,11 @@ public class GravesCommand implements CommandExecutor {
             player.sendMessage(ColorUtil.parse("&#48ab76--- &#7db597" + target.getName() + "'s Active Graves &#48ab76---"));
             for (Grave g : list) {
                 Location l = g.getLocation();
+                String coordsStr = l.getBlockX() + " " + l.getBlockY() + " " + l.getBlockZ();
                 String listLine = "&#7db597• &#48ab76" + l.getWorld().getName() + " &#7db597(" + l.getBlockX() + ", " + l.getBlockY() + ", " + l.getBlockZ() + ")";
                 Component line = ColorUtil.parse(listLine)
+                        .hoverEvent(HoverEvent.showText(ColorUtil.parse("&#7db597Click here &fto copy &#48ab76" + coordsStr)))
+                        .clickEvent(ClickEvent.copyToClipboard(coordsStr))
                         .append(ColorUtil.parse(" &#48ab76[TP]").hoverEvent(HoverEvent.showText(Component.text("Teleport to this grave"))).clickEvent(ClickEvent.runCommand("/graves tp " + g.getId())));
                 player.sendMessage(line);
             }
@@ -200,16 +207,22 @@ public class GravesCommand implements CommandExecutor {
         player.sendMessage(configManager.getRaw("graves-header"));
         for (Grave g : list) {
             Location l = g.getLocation();
+            String coordsStr = l.getBlockX() + " " + l.getBlockY() + " " + l.getBlockZ();
 
             String listLine = "&#7db597• &#48ab76" + l.getWorld().getName() + " &#7db597(" + l.getBlockX() + ", " + l.getBlockY() + ", " + l.getBlockZ() + ")";
             Component coordsComp = ColorUtil.parse(listLine);
             if (player.hasPermission("essentials.tppos")) {
-                String tpposCmd = "/tppos " + l.getBlockX() + " " + l.getBlockY() + " " + l.getBlockZ() + " " + l.getWorld().getName();
+                String tpposCmd = "/tppos " + coordsStr + " " + l.getWorld().getName();
                 coordsComp = coordsComp
-                        .hoverEvent(HoverEvent.showText(ColorUtil.parse("&#7db597Click to autofill &#48ab76" + tpposCmd)))
+                        .hoverEvent(HoverEvent.showText(ColorUtil.parse("&#7db597Click here &fto autofill &#48ab76" + tpposCmd)))
                         .clickEvent(ClickEvent.suggestCommand(tpposCmd));
+            } else {
+                coordsComp = coordsComp
+                        .hoverEvent(HoverEvent.showText(ColorUtil.parse("&#7db597Click here &fto copy &#48ab76" + coordsStr)))
+                        .clickEvent(ClickEvent.copyToClipboard(coordsStr));
             }
             Component line = coordsComp
+                    .append(ColorUtil.parse(" &#7db597[COPY]").hoverEvent(HoverEvent.showText(ColorUtil.parse("&#7db597Click here &fto copy &#48ab76" + coordsStr))).clickEvent(ClickEvent.copyToClipboard(coordsStr)))
                     .append(ColorUtil.parse(" &#48ab76[SHARE]").hoverEvent(HoverEvent.showText(Component.text("Share to chat"))).clickEvent(ClickEvent.runCommand("/graves share " + g.getId())));
 
             if (hasTpPermission(player)) {

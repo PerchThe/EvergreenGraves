@@ -356,12 +356,17 @@ public class GraveListener implements Listener {
                 .replace("%z%", String.valueOf(centerLoc.getBlockZ()))
                 .replace("%world%", centerLoc.getWorld().getName());
 
+        String coordsStr = centerLoc.getBlockX() + " " + centerLoc.getBlockY() + " " + centerLoc.getBlockZ();
         Component message = ColorUtil.parse(deathMsgRaw);
         if (player.hasPermission("essentials.tppos")) {
-            String tpposCmd = "/tppos " + centerLoc.getBlockX() + " " + centerLoc.getBlockY() + " " + centerLoc.getBlockZ() + " " + centerLoc.getWorld().getName();
+            String tpposCmd = "/tppos " + coordsStr + " " + centerLoc.getWorld().getName();
             message = message
-                    .hoverEvent(HoverEvent.showText(ColorUtil.parse("&#7db597Click to autofill &#48ab76" + tpposCmd)))
+                    .hoverEvent(HoverEvent.showText(ColorUtil.parse("&#7db597Click here &fto autofill &#48ab76" + tpposCmd)))
                     .clickEvent(ClickEvent.suggestCommand(tpposCmd));
+        } else {
+            message = message
+                    .hoverEvent(HoverEvent.showText(ColorUtil.parse("&#7db597Click here &fto copy &#48ab76" + coordsStr)))
+                    .clickEvent(ClickEvent.copyToClipboard(coordsStr));
         }
 
         Component shareButton = ColorUtil.parse(" &#48ab76[SHARE]")
